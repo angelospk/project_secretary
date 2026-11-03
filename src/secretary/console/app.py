@@ -9,6 +9,8 @@ both an admin session and a matching per-session CSRF token.
 
 from __future__ import annotations
 
+import secrets
+
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -184,11 +186,14 @@ def build_app(settings: Settings) -> Starlette:
         Route("/admin/digest", set_digest, methods=["POST"]),
     ]
 
+    _require_session_secret_for_admin(settings)
     middleware = [
         Middleware(_SecurityHeaders),
         Middleware(
             SessionMiddleware,
-            secret_key=settings.console_session_secret or "insecure-dev-only",
+            # Viewer-only consoles carry no privilege in the cookie; a per-process
+            # random key still keeps it unforgeable.
+            secret_key=settings.console_session_secret or secrets.token_urlsafe(32),
             session_cookie="secretary_console",
             same_site="strict",
             https_only=settings.console_https,
@@ -212,13 +217,16 @@ def _parse_items(raw: str) -> list[dict]:
     return items
 
 
-def serve_console(settings: Settings) -> None:
-    """Run the console with uvicorn until interrupted."""
-    import uvicorn
-
+def _require_session_secret_for_admin(settings: Settings) -> None:
     if settings.console_password.strip() and not settings.console_session_secret.strip():
         raise SystemExit(
             "SECRETARY_CONSOLE_PASSWORD is set but SECRETARY_CONSOLE_SESSION_SECRET is empty; "
             "admin sessions need a signing secret. Set one (any long random string)."
         )
+
+
+def serve_console(settings: Settings) -> None:
+    """Run the console with uvicorn until interrupted."""
+    import uvicorn
+
     uvicorn.run(build_app(settings), host=settings.console_host, port=settings.console_port)

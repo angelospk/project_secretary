@@ -122,3 +122,23 @@ def test_next_release_write_persists(kv):
         "categories": ["bugs", "perf"],
         "items": [{"kind": "issue", "number": 12}, {"kind": "pr", "number": 34}],
     }
+
+
+# --- session secret -----------------------------------------------------------
+
+def test_build_app_refuses_admin_without_session_secret():
+    settings = Settings(github_repo="o/r", console_session_secret="",
+                        console_password="scrypt$x")
+    with pytest.raises(SystemExit):
+        app_mod.build_app(settings)
+
+
+def test_viewer_only_app_does_not_use_a_constant_session_secret():
+    settings = Settings(github_repo="o/r", console_session_secret="")
+    secrets_seen = set()
+    for _ in range(2):
+        app = app_mod.build_app(settings)
+        for mw in app.user_middleware:
+            if mw.kwargs.get("session_cookie") == "secretary_console":
+                secrets_seen.add(mw.kwargs["secret_key"])
+    assert len(secrets_seen) == 2
