@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 
 from surrealdb import Surreal
@@ -22,7 +23,7 @@ from secretary.embeddings.embedder import Embedder
 from secretary.gardener import render as render_mod
 from secretary.gardener import signals as sig
 from secretary.gardener.judge import SupersedeJudge
-from secretary.gardener.signals import KEEP_MARKER, Finding
+from secretary.gardener.signals import DUPLICATE_SIG, KEEP_MARKER, SIGNAL_ORDER, Finding
 from secretary.github.client import GitHubClient
 from secretary.responder import section
 from secretary.semantic.reranker import DUPLICATE, HISTORICAL_REFERENCE, MODERATE, STRONG
@@ -41,6 +42,47 @@ def _priority_labels(settings: Settings) -> set[str]:
 
 def _is_closed(state: str | None) -> bool:
     return (state or "").lower() in ("closed", "merged")
+
+
+def _rank(f: Finding) -> int:
+    return SIGNAL_ORDER.index(f.signal) if f.signal in SIGNAL_ORDER else len(SIGNAL_ORDER)
+
+
+def _settle(findings: list[Finding], open_by_number: dict[int, dict]) -> list[Finding]:
+    """Keep the strongest finding per issue and point duplicate chains at one final survivor."""
+    best: dict[int, Finding] = {}
+    for f in sorted(findings, key=_rank):
+        best.setdefault(f.issue, f)
+
+    duplicate_target = {
+        f.issue: f.target for f in best.values()
+        if f.signal == DUPLICATE_SIG and f.target is not None
+    }
+
+    def chain_end(number: int, seen: tuple[int, ...] = ()) -> int:
+        if number not in duplicate_target or number in seen:
+            return number
+        return chain_end(duplicate_target[number], (*seen, number))
+
+    out: list[Finding] = []
+    for issue, f in best.items():
+        if f.signal == DUPLICATE_SIG and f.target is not None:
+            target = chain_end(f.target, (issue,))
+            survivor = open_by_number.get(target)
+            if target != f.target and survivor is not None:
+                f = replace(
+                    f,
+                    summary=f"likely duplicate of #{target} (more engagement)",
+                    suggestion=f"Close as duplicate of #{target}, or relabel if genuinely distinct.",
+                    fingerprint=sig._fp(DUPLICATE_SIG, target),
+                    evidence=(
+                        f"survivor #{target}: {sig._engagement(survivor)} reactions+comments",
+                        f"this #{issue}: {sig._engagement(open_by_number[issue])} reactions+comments",
+                    ),
+                    target=target,
+                )
+        out.append(f)
+    return out
 
 
 def collect_findings(
@@ -121,7 +163,7 @@ def collect_findings(
         if found is not None:
             findings.append(found)
 
-    return findings
+    return _settle(findings, open_by_number)
 
 
 def _veto_key(issue: int, signal: str) -> str:

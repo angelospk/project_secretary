@@ -41,6 +41,7 @@ class Finding:
     suggestion: str  # the proposed (human) action
     fingerprint: str  # stable id of the recommendation target (for comment idempotence)
     evidence: tuple[str, ...] = field(default_factory=tuple)
+    target: int | None = None  # duplicate survivor, when signal is probably_duplicate
 
 
 def _fp(*parts: object) -> str:
@@ -119,6 +120,7 @@ def probably_duplicate(
             f"survivor #{s_num}: {_engagement(survivor)} reactions+comments",
             f"this #{l_num}: {_engagement(loser)} reactions+comments",
         ),
+        target=s_num,
     )
 
 

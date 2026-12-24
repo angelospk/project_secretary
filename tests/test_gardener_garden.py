@@ -71,6 +71,42 @@ def test_duplicate_pair_emitted_once(monkeypatch):
     assert len(dups) == 1 and dups[0].issue == 1  # loser only, once
 
 
+def test_duplicate_group_has_one_finding_per_issue_and_final_target(monkeypatch):
+    old = NOW - timedelta(days=300)
+    issues = [
+        _issue(1, reactions=0, updated_at=old),
+        _issue(2, reactions=5, updated_at=old),
+        _issue(3, reactions=10, updated_at=old),
+    ]
+    related = {
+        1: [_related(2, DUPLICATE)],
+        2: [_related(3, DUPLICATE), _related(1, DUPLICATE)],
+        3: [_related(1, DUPLICATE), _related(2, DUPLICATE)],
+    }
+    findings = _collect(monkeypatch, issues, related=related)
+
+    assert len(findings) == len({f.issue for f in findings})  # one per issue
+    dups = [f for f in findings if f.signal == "probably_duplicate"]
+    assert {f.issue for f in dups} == {1, 2}
+    assert {f.target for f in dups} == {3}
+    assert all("duplicate of #3" in f.summary and "duplicate of #3" in f.suggestion for f in dups)
+    assert len({f.fingerprint for f in dups}) == 1
+
+
+def test_duplicate_loser_dormant_finding_is_replaced_by_duplicate(monkeypatch):
+    old = NOW - timedelta(days=300)
+    a = _issue(1, reactions=1, updated_at=old)
+    b = _issue(2, reactions=9, updated_at=old)
+    findings = _collect(monkeypatch, [a, b], related={
+        1: [_related(2, DUPLICATE)],
+        2: [_related(1, DUPLICATE)],
+    })
+    by_issue = {f.issue: f for f in findings}
+    assert set(by_issue) == {1, 2}
+    assert by_issue[1].signal == "probably_duplicate" and by_issue[1].target == 2
+    assert by_issue[2].signal == "dormant"
+
+
 # --- superseded judge band ----------------------------------------------------
 
 def test_superseded_borderline_consults_judge(monkeypatch):
