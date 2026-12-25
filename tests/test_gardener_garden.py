@@ -107,6 +107,29 @@ def test_duplicate_loser_dormant_finding_is_replaced_by_duplicate(monkeypatch):
     assert by_issue[2].signal == "dormant"
 
 
+def test_duplicate_cycle_never_targets_itself():
+    from secretary.gardener.signals import DUPLICATE_SIG, Finding
+
+    a = Finding(issue=1, signal=DUPLICATE_SIG, confidence="confident", summary="a",
+                suggestion="a", fingerprint="a", target=2)
+    b = Finding(issue=2, signal=DUPLICATE_SIG, confidence="confident", summary="b",
+                suggestion="b", fingerprint="b", target=1)
+    settled = garden._settle([a, b], {1: _issue(1), 2: _issue(2)})
+    assert settled == []  # neither becomes "duplicate of #itself"
+
+
+def test_duplicate_target_proposed_for_fixed_is_dropped(monkeypatch):
+    a = _issue(1, reactions=1)
+    b = _issue(2, reactions=9)
+    related = {1: [_related(2, DUPLICATE)], 2: [_related(1, DUPLICATE)]}
+    findings = _collect(monkeypatch, [a, b], related=related, linked={
+        2: [{"repo": "o/r", "number": 50, "via": "relates_to", "merged_at": NOW, "state": "closed"}]
+    })
+    assert [f.issue for f in findings] == [2]
+    assert findings[0].signal == "probably_fixed"
+    assert all(f.signal != "probably_duplicate" for f in findings)
+
+
 # --- superseded judge band ----------------------------------------------------
 
 def test_superseded_borderline_consults_judge(monkeypatch):

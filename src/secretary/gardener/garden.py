@@ -23,7 +23,14 @@ from secretary.embeddings.embedder import Embedder
 from secretary.gardener import render as render_mod
 from secretary.gardener import signals as sig
 from secretary.gardener.judge import SupersedeJudge
-from secretary.gardener.signals import DUPLICATE_SIG, KEEP_MARKER, SIGNAL_ORDER, Finding
+from secretary.gardener.signals import (
+    DUPLICATE_SIG,
+    FIXED,
+    KEEP_MARKER,
+    SIGNAL_ORDER,
+    SUPERSEDED,
+    Finding,
+)
 from secretary.github.client import GitHubClient
 from secretary.responder import section
 from secretary.semantic.reranker import DUPLICATE, HISTORICAL_REFERENCE, MODERATE, STRONG
@@ -58,6 +65,7 @@ def _settle(findings: list[Finding], open_by_number: dict[int, dict]) -> list[Fi
         f.issue: f.target for f in best.values()
         if f.signal == DUPLICATE_SIG and f.target is not None
     }
+    closing = {f.issue for f in best.values() if f.signal in (FIXED, SUPERSEDED)}
 
     def chain_end(number: int, seen: tuple[int, ...] = ()) -> int:
         if number not in duplicate_target or number in seen:
@@ -68,6 +76,8 @@ def _settle(findings: list[Finding], open_by_number: dict[int, dict]) -> list[Fi
     for issue, f in best.items():
         if f.signal == DUPLICATE_SIG and f.target is not None:
             target = chain_end(f.target, (issue,))
+            if target == issue or target in closing:
+                continue  # no self-target and no target already proposed for closure
             survivor = open_by_number.get(target)
             if target != f.target and survivor is not None:
                 f = replace(
