@@ -1,5 +1,7 @@
 # project-secretary
 
+<a href="https://deepwiki.com/angelospk/project_secretary"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki"></a>
+
 A "smart secretary" for a GitHub backlog. It remembers every issue, PR, comment, and Project item across one or more repos, connects related work (even across repo boundaries), and can enrich a new issue with relevant history plus grounded codebase context.
 
 It came out of a real problem: a backlog where the same idea gets filed twice, where the issue describing a feature lives in one repo and the code that implements it lives in another, and where nobody has time to wire those together by hand.
